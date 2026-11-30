@@ -246,6 +246,7 @@ nav.abajo .num { background: var(--ok); color: #fff; border-radius: 999px; paddi
     <button class="chip modo" data-modo="nom" aria-pressed="false" type="button">Nombre(s)</button>
     <button class="chip modo" data-modo="ap1" aria-pressed="false" type="button">1er apellido</button>
     <button class="chip modo" data-modo="ap2" aria-pressed="false" type="button">2º apellido</button>
+    <button class="chip" id="exacta" aria-pressed="false" type="button" title="El dato debe ser idéntico y completo (sin importar acentos ni mayúsculas)">Exacta</button>
     <span class="sepv"></span>
     <button class="chip b u" data-base="Urgencias" aria-pressed="true" type="button">Urgencias</button>
     <button class="chip b l" data-base="Lesiones" aria-pressed="true" type="button">Lesiones</button>
@@ -581,7 +582,7 @@ class Registro {
 
 /* ======================================================================= estado */
 const E = {
-  paq: null, modo: "auto", activas: new Set(GRUPOS), hits: [], consulta: "",
+  paq: null, modo: "auto", exacta: false, activas: new Set(GRUPOS), hits: [], consulta: "",
   lista: [], listaSet: new Set(), actual: null, vista: "buscar",
 };
 const llaveDe = (base, i) => `${base}:${i}`;
@@ -614,7 +615,10 @@ function buscar() {
     const nombre = b.clave;
     const arr = { curp: b.curp, full: b.full, nom: b.nom, ap1: b.ap1, ap2: b.ap2 }[modo];
     const n = arr.length;
-    if (modo === "full" && tokens.length > 1) {
+    if (E.exacta) {
+      const t = modo === "curp" ? qc : q;
+      for (let i = 0; i < n; i++) if (arr[i] === t) hits.push([nombre, i]);
+    } else if (modo === "full" && tokens.length > 1) {
       for (let i = 0; i < n; i++) { const k = arr[i]; let ok = true; for (const t of tokens) if (!k.includes(t)) { ok = false; break; } if (ok) hits.push([nombre, i]); }
     } else {
       const t = modo === "curp" ? qc : q;
@@ -1107,6 +1111,11 @@ function irA(v) {
   window.scrollTo(0, 0);
 }
 document.querySelectorAll("[data-ir]").forEach((b) => (b.onclick = () => irA(b.getAttribute("data-ir"))));
+$("exacta").onclick = () => {
+  E.exacta = !E.exacta; $("exacta").setAttribute("aria-pressed", String(E.exacta));
+  ls.set("bp_exacta", E.exacta); buscar();
+};
+try { E.exacta = !!ls.get("bp_exacta"); $("exacta").setAttribute("aria-pressed", String(E.exacta)); } catch {}
 function ponerModo(m) { E.modo = m; document.querySelectorAll(".chip.modo").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.modo === m))); }
 function pintarChips() { document.querySelectorAll(".chip.b").forEach((c) => c.setAttribute("aria-pressed", String(E.activas.has(c.dataset.base)))); }
 document.querySelectorAll(".chip.modo").forEach((c) => (c.onclick = () => { ponerModo(c.dataset.modo); buscar(); }));
