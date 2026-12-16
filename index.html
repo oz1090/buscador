@@ -82,6 +82,7 @@ header.top {
   flex: none; border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 4px 11px;
   font-size: .8rem; font-weight: 500; color: var(--muted);
 }
+.chip:disabled { opacity: .4; cursor: default; }
 .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); font-weight: 600; }
 .chip.b[aria-pressed="true"].u { border-color: var(--urg); color: var(--urg); background: transparent; }
 .chip.b[aria-pressed="true"].l { border-color: var(--les); color: var(--les); background: transparent; }
@@ -246,6 +247,7 @@ nav.abajo .num { background: var(--ok); color: #fff; border-radius: 999px; paddi
     <button class="chip modo" data-modo="nom" aria-pressed="false" type="button">Nombre(s)</button>
     <button class="chip modo" data-modo="ap1" aria-pressed="false" type="button">1er apellido</button>
     <button class="chip modo" data-modo="ap2" aria-pressed="false" type="button">2º apellido</button>
+    <button class="chip modo" data-modo="edad" aria-pressed="false" type="button" title="Personas con CURP genérica y nombre DESCONOCIDO / DESC…, por edad (ej. 35 o 30-40)">Edad (desconocidos)</button>
     <button class="chip" id="exacta" aria-pressed="false" type="button" title="El dato debe ser idéntico y completo (sin importar acentos ni mayúsculas)">Exacta</button>
     <span class="sepv"></span>
     <button class="chip b u" data-base="Urgencias" aria-pressed="true" type="button">Urgencias</button>
@@ -601,9 +603,37 @@ function restaurarLista() {
 }
 
 /* ======================================================================= búsqueda */
+/* ---- búsqueda por edad de personas desconocidas (CURP genérica y nombre DESCONOCIDO / DESC…) */
+const curpGenerica = (c) => !!c && (c.startsWith("XXXX") || c.slice(4, 10) === "999999" || new Set(c).size <= 3);
+function rangoEdad(t) {
+  const n = (t.match(/\d+/g) || []).map(Number);
+  if (!n.length || n.length > 2) return null;
+  return [Math.min(n[0], n[n.length - 1]), Math.max(n[0], n[n.length - 1])];
+}
+let ticketEdad = 0;
+async function buscarEdad() {
+  const id = ++ticketEdad;
+  const crudo = $("q").value.trim(), rango = rangoEdad(crudo);
+  if (!E.paq || !rango) { E.hits = []; E.consulta = crudo; pintarResultados(); return; }
+  const hits = [];
+  for (const b of Object.values(E.paq.bases)) {
+    if (!E.activas.has(b.grupo)) continue;
+    for (let i = 0; i < b.curp.length; i++) {
+      if (!b.full[i].includes("DESC") || !curpGenerica(b.curp[i])) continue;
+      const reg = new Registro(b, i, await b.fila(i), crudo);
+      if (id !== ticketEdad) return;
+      const e = parseInt(reg.v("edad"), 10);
+      if (!isNaN(e) && e >= rango[0] && e <= rango[1]) hits.push([b.clave, i]);
+    }
+  }
+  E.hits = hits; E.consulta = crudo;
+  pintarResultados();
+}
+
 function buscar() {
   const crudo = $("q").value.trim();
   const q = norm(crudo);
+  if (E.modo === "edad") { buscarEdad(); return; }
   if (!E.paq || q.length < 2) { E.hits = []; pintarResultados(); return; }
   const tokens = q.split(" ");
   const qc = q.replace(/ /g, "");
@@ -654,10 +684,11 @@ async function pintarResultados() {
   const id = ++pintadoId;
   const cont = $("resultados");
   const q = $("q").value.trim();
-  $("vacioBuscar").hidden = !!(E.paq && q.length >= 2) || !E.paq;
+  const minimo = E.modo === "edad" ? 1 : 2;
+  $("vacioBuscar").hidden = !!(E.paq && q.length >= minimo) || !E.paq;
   $("sinPaquete").hidden = !!E.paq;
   $("bandaEjemplo").hidden = !(E.paq && E.paq.meta.ejemplo);
-  if (!E.paq || q.length < 2) { cont.replaceChildren(); $("barraRes").hidden = true; return; }
+  if (!E.paq || q.length < minimo) { cont.replaceChildren(); $("barraRes").hidden = true; return; }
   const n = E.hits.length;
   const porBase = {};
   for (const [k] of E.hits) { const g = E.paq.bases[k].grupo, e = g === CE ? "C.Ext" : g.slice(0, 3); porBase[e] = (porBase[e] || 0) + 1; }
@@ -1116,7 +1147,13 @@ $("exacta").onclick = () => {
   ls.set("bp_exacta", E.exacta); buscar();
 };
 try { E.exacta = !!ls.get("bp_exacta"); $("exacta").setAttribute("aria-pressed", String(E.exacta)); } catch {}
-function ponerModo(m) { E.modo = m; document.querySelectorAll(".chip.modo").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.modo === m))); }
+function ponerModo(m) {
+  E.modo = m; document.querySelectorAll(".chip.modo").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.modo === m)));
+  const edad = m === "edad";
+  $("q").placeholder = edad ? "Edad (ej. 35) o rango (30-40)" : "CURP, nombre o apellidos";
+  $("q").setAttribute("inputmode", edad ? "numeric" : "text");
+  $("exacta").disabled = edad;
+}
 function pintarChips() { document.querySelectorAll(".chip.b").forEach((c) => c.setAttribute("aria-pressed", String(E.activas.has(c.dataset.base)))); }
 document.querySelectorAll(".chip.modo").forEach((c) => (c.onclick = () => { ponerModo(c.dataset.modo); buscar(); }));
 document.querySelectorAll(".chip.b").forEach((c) => (c.onclick = () => {
